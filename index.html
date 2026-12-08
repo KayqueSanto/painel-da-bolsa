@@ -191,6 +191,7 @@ function setCard(id, value, pct, v, usedDate, iso) {
 }
 function draw(asset) {
   currentAsset = asset;
+  document.getElementById("tooltip").style.display = "none";
   const bars = document.getElementById("bars"); bars.innerHTML = "";
   const pts = dates.map(d => { const r = valueFor(asset, d); return r ? { date: d, close: r.v.close, used: r.date } : null; }).filter(Boolean);
   if (!pts.length) return;
@@ -211,7 +212,7 @@ function draw(asset) {
     };
     d.addEventListener("mousemove", show);
     d.addEventListener("mouseenter", show);
-    d.addEventListener("click", ev => { selectedDate = p.date; show(ev); renderAll(); });
+    d.addEventListener("click", ev => { selectedDate = p.date; renderAll(); show(ev); });
     d.addEventListener("mouseleave", () => { document.getElementById("tooltip").style.display = "none"; });
     bars.appendChild(d);
   });
