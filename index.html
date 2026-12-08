@@ -64,14 +64,17 @@ const FALLBACK = {
   "2026-12-05": { ibov: { close: 170285.00, high: 171916.00, low: 170158.00, pct: -0.25 }, usd: { close: 5.7004, high: 5.7034, low: 5.7004, pct: -0.05 }, eur: { close: 6.1603, high: 6.1679, low: 6.1571, pct: -0.03 }, btc: { close: 43068.90, high: 45766.00, low: 41142.00, pct: -4.79 } },
   "2026-11-24": { ibov: { close: 164090.00, high: 167580.00, low: 164023.00, pct: -0.43 }, usd: { close: 5.9283, high: 5.9488, low: 5.9292, pct: 0.22 }, eur: { close: 6.4599, high: 6.4599, low: 6.4599, pct: 0.00 }, btc: { close: 59747.77, high: 59747.77, low: 59747.77, pct: 0.00 } }
 };
+const IBOV_FALLBACK = [
+  ["2026-11-09",172236.00,172236.00,168499.00],["2026-11-10",171337.00,173272.00,170569.00],["2026-11-11",172060.00,172987.00,171335.00],["2026-11-12",171324.00,172060.00,169942.00],["2026-11-13",172458.00,172716.00,171132.00],["2026-11-16",169295.00,172458.00,168491.00],["2026-11-17",169817.00,171750.00,169300.00],["2026-11-18",167538.00,170260.00,167099.00],["2026-11-19",166376.00,168498.00,165833.00],["2026-11-23",164796.00,166374.00,164129.00],["2026-11-24",164090.00,167580.00,164023.00],["2026-11-25",166685.00,167105.00,164042.00],["2026-11-26",176800.00,177025.00,166696.00],["2026-11-27",176573.00,183626.00,175899.00],["2026-11-30",178348.00,178848.00,176622.00],["2026-12-01",174631.00,178969.00,174616.00],["2026-12-02",172625.00,174985.00,172625.00],["2026-12-03",170703.00,173117.00,169998.00],["2026-12-04",170285.00,171916.00,170158.00],["2026-12-07",168867.00,172278.00,168363.00],["2026-12-08",167656.31,168823.88,166411.31]
+];
 let series = {}; // date -> {ibov, usd, eur, btc}
 let dates = [];
 let currentAsset = "ibov";
 let selectedDate = null; // null = hoje / última cotação
 let lastUpdate = null;
 
-const fmtBRL4 = v => "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-const fmtBRL2 = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const fmtBRL2 = v => "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtBRL2cur = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const fmtUSD2 = v => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const fmtPts = v => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pontos";
 const dateLabel = iso => { const [y, m, d] = iso.split("-"); return d + "/" + m + "/" + y; };
@@ -94,17 +97,31 @@ async function load() {
     ]);
     parseAwesome(usd, "usd"); parseAwesome(eur, "eur"); parseAwesome(btc, "btc");
   } catch (e) { /* fallback abaixo */ }
-  try {
-    const y = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1mo&interval=1d").then(r => r.json());
-    const res = y.chart.result[0], q = res.indicators.quote[0];
-    res.timestamp.forEach((ts, i) => {
-      if (q.close[i] == null) return;
-      const iso = new Date(ts * 1000).toISOString().slice(0, 10);
+  let ibovOk = false;
+  for (const url of [
+    "https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1mo&interval=1d",
+    "https://api.allorigins.win/raw?url=" + encodeURIComponent("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1mo&interval=1d")
+  ]) {
+    try {
+      const y = await fetch(url).then(r => r.json());
+      const res = y.chart.result[0], q = res.indicators.quote[0];
+      res.timestamp.forEach((ts, i) => {
+        if (q.close[i] == null) return;
+        const iso = new Date(ts * 1000).toISOString().slice(0, 10);
+        series[iso] = series[iso] || {};
+        const prev = i > 0 ? q.close[i - 1] : q.close[i];
+        series[iso].ibov = { close: q.close[i], high: q.high[i], low: q.low[i], pct: prev ? (q.close[i] / prev - 1) * 100 : 0 };
+      });
+      ibovOk = true; break;
+    } catch (e) { /* tenta o próximo */ }
+  }
+  if (!ibovOk) {
+    IBOV_FALLBACK.forEach(([iso, close, high, low], i) => {
       series[iso] = series[iso] || {};
-      const prev = i > 0 ? q.close[i - 1] : q.close[i];
-      series[iso].ibov = { close: q.close[i], high: q.high[i], low: q.low[i], pct: prev ? (q.close[i] / prev - 1) * 100 : 0 };
+      const prev = i > 0 ? IBOV_FALLBACK[i - 1][1] : close;
+      series[iso].ibov = { close, high, low, pct: (close / prev - 1) * 100 };
     });
-  } catch (e) { /* fallback abaixo */ }
+  }
   if (!Object.keys(series).length) series = JSON.parse(JSON.stringify(FALLBACK));
   else {
     // Completa dias sem pregão de um ativo com o fallback, sem inventar outros.
@@ -134,9 +151,9 @@ function renderAll() {
     eur: valueFor("eur", iso), btc: valueFor("btc", iso)
   };
   if (rows.ibov) setCard("ibov", fmtPts(rows.ibov.v.close), rows.ibov.v.pct, rows.ibov.v, rows.ibov.date, iso);
-  if (rows.usd) setCard("usd", fmtBRL4(rows.usd.v.close), rows.usd.v.pct, rows.usd.v, rows.usd.date, iso);
-  if (rows.eur) setCard("eur", fmtBRL4(rows.eur.v.close), rows.eur.v.pct, rows.eur.v, rows.eur.date, iso);
-  if (rows.btc && rows.usd) setCard("btc", fmtUSD2(rows.btc.v.close) + " • " + fmtBRL2(rows.btc.v.close * rows.usd.v.close), rows.btc.v.pct, rows.btc.v, rows.btc.date, iso);
+  if (rows.usd) setCard("usd", fmtBRL2(rows.usd.v.close), rows.usd.v.pct, rows.usd.v, rows.usd.date, iso);
+  if (rows.eur) setCard("eur", fmtBRL2(rows.eur.v.close), rows.eur.v.pct, rows.eur.v, rows.eur.date, iso);
+  if (rows.btc && rows.usd) setCard("btc", fmtUSD2(rows.btc.v.close) + " • " + fmtBRL2cur(rows.btc.v.close * rows.usd.v.close), rows.btc.v.pct, rows.btc.v, rows.btc.date, iso);
   const sel = document.getElementById("selected");
   if (selectedDate) {
     sel.style.display = "block";
@@ -150,8 +167,8 @@ function setCard(id, value, pct, v, usedDate, iso) {
   const el = document.getElementById(id + "-change");
   el.textContent = (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% no dia";
   el.className = "change " + (pct >= 0 ? "up" : "down");
-  const hi = id === "ibov" ? fmtPts(v.high) : id === "btc" ? fmtUSD2(v.high) : fmtBRL4(v.high);
-  const lo = id === "ibov" ? fmtPts(v.low) : id === "btc" ? fmtUSD2(v.low) : fmtBRL4(v.low);
+  const hi = id === "ibov" ? fmtPts(v.high) : id === "btc" ? fmtUSD2(v.high) : fmtBRL2(v.high);
+  const lo = id === "ibov" ? fmtPts(v.low) : id === "btc" ? fmtUSD2(v.low) : fmtBRL2(v.low);
   document.getElementById(id + "-detail").textContent = "Máx. " + hi + " • Mín. " + lo + (usedDate !== iso ? " • último fechamento em " + dateLabel(usedDate) : "");
 }
 function draw(asset) {
@@ -163,7 +180,7 @@ function draw(asset) {
   pts.forEach(p => {
     const d = document.createElement("div");
     d.style.height = (20 + 80 * (p.close - min) / (max - min || 1)) + "%";
-    const label = asset === "ibov" ? fmtPts(p.close) : asset === "btc" ? fmtUSD2(p.close) : fmtBRL4(p.close);
+    const label = asset === "ibov" ? fmtPts(p.close) : asset === "btc" ? fmtUSD2(p.close) : fmtBRL2(p.close);
     d.title = dateLabel(p.date) + " — " + label;
     if (selectedDate === p.date) d.classList.add("sel");
     const show = ev => {
