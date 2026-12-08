@@ -6,10 +6,6 @@ Painel web com dólar, euro, Bitcoin e Ibovespa.
 
 Abra o arquivo `index.html` no navegador, ou publique no GitHub Pages:
 
-1. Suba este repositório no GitHub.
-2. Em **Settings → Pages**, escolha a branch `main` e a pasta `/ (root)`.
-3. Abra o link gerado, por exemplo `https://SEU-USUARIO.github.io/painel-da-bolsa/`.
-
 No celular, use **Adicionar à tela inicial** no navegador para instalar como PWA.
 
 ## Fontes
