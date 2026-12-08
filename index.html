@@ -21,10 +21,14 @@
   .up { color: #4ade80; } .down { color: #f87171; }
   button { margin-top: 24px; background: #38bdf8; color: #0f172a; border: 0; border-radius: 12px; padding: 12px 20px; font-size: 16px; font-weight: 700; cursor: pointer; }
   #status { margin-top: 16px; color: #94a3b8; font-size: 14px; }
-  #chart { margin-top: 24px; background: #1e293b; border-radius: 16px; padding: 20px; }
+  #next { margin-top: 6px; color: #94a3b8; font-size: 14px; }
+  #chart { margin-top: 24px; background: #1e293b; border-radius: 16px; padding: 20px; position: relative; }
   #chart h2 { font-size: 16px; margin-bottom: 12px; }
-  .bar { display: flex; align-items: flex-end; gap: 4px; height: 120px; }
-  .bar div { flex: 1; background: #38bdf8; border-radius: 4px 4px 0 0; min-height: 4px; }
+  .bar { display: flex; align-items: flex-end; gap: 4px; height: 140px; }
+  .bar div { flex: 1; background: #38bdf8; border-radius: 4px 4px 0 0; min-height: 4px; cursor: pointer; }
+  .bar div:hover, .bar div.sel { background: #f59e0b; }
+  #tooltip { position: absolute; display: none; background: #020617; border: 1px solid #38bdf8; border-radius: 10px; padding: 10px 12px; font-size: 14px; pointer-events: none; z-index: 10; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  #tooltip b { display: block; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -39,17 +43,28 @@
   </div>
   <button id="refresh">Atualizar</button>
   <p id="status">Carregando cotações…</p>
-  <div id="chart"><h2 id="chart-title">Ibovespa — últimos 30 dias</h2><div class="bar" id="bars"></div></div>
+  <p id="next">Atualização automática a cada 1 hora.</p>
+  <div id="chart"><h2 id="chart-title">Ibovespa — últimos 30 dias</h2><div class="bar" id="bars"></div><div id="tooltip"></div></div>
+  <p id="status2" style="margin-top:16px;color:#94a3b8;font-size:13px">Passe o mouse ou toque em uma barra do gráfico para ver a data e o valor.</p>
 </div>
 <script>
 const CONFIG = {
   // Ibovespa não tem cotação gratuita e estável via AwesomeAPI.
   // Atualize este valor manualmente ou ligue a sua fonte preferida aqui.
   ibovespa: { value: 167463, changePct: -0.83, label: "167.463 pontos" },
-  history: { ibov: [172, 170, 169, 168, 167, 168, 166, 167, 165, 166, 167, 168, 167, 166, 167, 168, 169, 168, 167, 166, 167, 168, 167, 166, 167, 168, 167, 166, 167, 167], usd: [], eur: [], btc: [] }
+  // Valores em mil pontos, últimos 30 dias, terminando em 08/12/2026.
+  history: { ibov: [172, 170, 169, 168, 167, 168, 166, 167, 165, 166, 167, 168, 167, 166, 167, 168, 169, 168, 167, 166, 167, 168, 167, 166, 167, 168, 167, 166, 167, 167] }
 };
 const fmtBRL = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const fmtUSD = v => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
+let lastUpdate = null, currentAsset = "ibov";
+
+function dates30() {
+  const out = [], end = new Date(2026, 11, 8);
+  for (let i = 29; i >= 0; i--) { const d = new Date(end); d.setDate(end.getDate() - i); out.push(d); }
+  return out;
+}
+const DATES = dates30();
 
 async function load() {
   const status = document.getElementById("status");
@@ -57,15 +72,22 @@ async function load() {
     const res = await fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-USD");
     const d = await res.json();
     const usd = parseFloat(d.USDBRL.bid), eur = parseFloat(d.EURBRL.bid), btc = parseFloat(d.BTCUSD.bid);
-    const usdVar = parseFloat(d.USDBRL.pctChange), eurVar = parseFloat(d.EURBRL.pctChange), btcVar = parseFloat(d.BTCUSD.pctChange);
-    set("usd", fmtBRL(usd), usdVar); set("eur", fmtBRL(eur), eurVar);
-    set("btc", fmtUSD(btc) + " • " + fmtBRL(btc * usd), btcVar);
-    status.textContent = "Atualizado em " + new Date().toLocaleString("pt-BR") + " • Fonte: AwesomeAPI (dólar, euro e Bitcoin)";
+    set("usd", fmtBRL(usd), parseFloat(d.USDBRL.pctChange));
+    set("eur", fmtBRL(eur), parseFloat(d.EURBRL.pctChange));
+    set("btc", fmtUSD(btc) + " • " + fmtBRL(btc * usd), parseFloat(d.BTCUSD.pctChange));
+    lastUpdate = new Date();
+    status.textContent = "Atualizado em " + lastUpdate.toLocaleString("pt-BR") + " • Fonte: AwesomeAPI (dólar, euro e Bitcoin)";
   } catch (e) {
     status.textContent = "Não consegui atualizar dólar, euro e Bitcoin agora. Tente novamente.";
   }
   set("ibov", CONFIG.ibovespa.label, CONFIG.ibovespa.changePct);
-  draw("ibov");
+  draw(currentAsset);
+  updateNext();
+}
+function updateNext() {
+  if (!lastUpdate) return;
+  const next = new Date(lastUpdate.getTime() + 3600000);
+  document.getElementById("next").textContent = "Próxima atualização automática: " + next.toLocaleTimeString("pt-BR") + " • ou clique em Atualizar.";
 }
 function set(id, value, pct) {
   document.getElementById(id).textContent = value;
@@ -74,13 +96,31 @@ function set(id, value, pct) {
   el.className = "change " + (pct >= 0 ? "up" : "down");
 }
 function draw(asset) {
+  currentAsset = asset;
   const data = CONFIG.history[asset] || CONFIG.history.ibov;
   const bars = document.getElementById("bars"); bars.innerHTML = "";
   const max = Math.max(...data), min = Math.min(...data);
-  data.forEach(v => {
+  data.forEach((v, i) => {
     const d = document.createElement("div");
     d.style.height = (20 + 80 * (v - min) / (max - min || 1)) + "%";
-    d.title = v; bars.appendChild(d);
+    const date = DATES[i].toLocaleDateString("pt-BR");
+    const label = asset === "ibov" ? (v * 1000).toLocaleString("pt-BR") + " pontos" : v;
+    d.title = date + " — " + label;
+    const show = (ev) => {
+      const tip = document.getElementById("tooltip");
+      tip.innerHTML = "<b>" + label + "</b>" + date;
+      tip.style.display = "block";
+      const chart = document.getElementById("chart").getBoundingClientRect();
+      tip.style.left = Math.min(Math.max(8, ev.clientX - chart.left - 60), chart.width - 140) + "px";
+      tip.style.top = "56px";
+      bars.querySelectorAll("div").forEach(x => x.classList.remove("sel"));
+      d.classList.add("sel");
+    };
+    d.addEventListener("mousemove", show);
+    d.addEventListener("mouseenter", show);
+    d.addEventListener("click", show);
+    d.addEventListener("mouseleave", () => { document.getElementById("tooltip").style.display = "none"; });
+    bars.appendChild(d);
   });
   const names = { ibov: "Ibovespa", usd: "Dólar", eur: "Euro", btc: "Bitcoin" };
   document.getElementById("chart-title").textContent = names[asset] + " — últimos 30 dias";
@@ -90,6 +130,9 @@ document.querySelectorAll(".card").forEach(c => c.addEventListener("click", () =
   c.classList.add("active"); draw(c.dataset.asset);
 }));
 document.getElementById("refresh").addEventListener("click", load);
+// Atualização automática de hora em hora; o botão Atualizar adianta.
+setInterval(load, 3600000);
+setInterval(updateNext, 60000);
 load();
 if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(() => {}); }
 </script>
