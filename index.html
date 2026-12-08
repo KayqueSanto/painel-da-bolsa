@@ -86,24 +86,36 @@ function parseAwesome(list, asset) {
     series[iso][asset] = { close: parseFloat(r.bid), high: parseFloat(r.high), low: parseFloat(r.low), pct: parseFloat(r.pctChange) };
   });
 }
-async function load() {
+async function fetchJSON(url, ms = 6000) {
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, { signal: c.signal }); return await r.json(); }
+  finally { clearTimeout(timer); }
+}
+async function load(manual) {
   const status = document.getElementById("status");
-  series = {};
+  const btn = document.getElementById("refresh");
+  const fresh = {};
+  btn.disabled = true; btn.textContent = "Atualizando…";
+  let fxOk = 0;
   try {
     const [usd, eur, btc] = await Promise.all([
-      fetch("https://economia.awesomeapi.com.br/json/daily/USD-BRL/30").then(r => r.json()),
-      fetch("https://economia.awesomeapi.com.br/json/daily/EUR-BRL/30").then(r => r.json()),
-      fetch("https://economia.awesomeapi.com.br/json/daily/BTC-USD/30").then(r => r.json())
+      fetchJSON("https://economia.awesomeapi.com.br/json/daily/USD-BRL/30"),
+      fetchJSON("https://economia.awesomeapi.com.br/json/daily/EUR-BRL/30"),
+      fetchJSON("https://economia.awesomeapi.com.br/json/daily/BTC-USD/30")
     ]);
+    const saved = series; series = fresh;
     parseAwesome(usd, "usd"); parseAwesome(eur, "eur"); parseAwesome(btc, "btc");
-  } catch (e) { /* fallback abaixo */ }
+    fxOk = 3; series = saved;
+    Object.keys(fresh).forEach(d => { series[d] = Object.assign({}, series[d], fresh[d]); });
+  } catch (e) { /* mantém os valores salvos */ }
   let ibovOk = false;
   for (const url of [
     "https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1mo&interval=1d",
     "https://api.allorigins.win/raw?url=" + encodeURIComponent("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP?range=1mo&interval=1d")
   ]) {
     try {
-      const y = await fetch(url).then(r => r.json());
+      const y = await fetchJSON(url);
       const res = y.chart.result[0], q = res.indicators.quote[0];
       res.timestamp.forEach((ts, i) => {
         if (q.close[i] == null) return;
@@ -129,10 +141,16 @@ async function load() {
   }
   dates = Object.keys(series).sort();
   lastUpdate = new Date();
-  status.textContent = "Atualizado em " + lastUpdate.toLocaleString("pt-BR") + " • Fontes: AwesomeAPI (dólar, euro e Bitcoin) e Yahoo Finance (Ibovespa)";
-  selectedDate = null;
-  document.getElementById("today").style.display = "none";
-  document.getElementById("selected").style.display = "none";
+  const ok = (fxOk === 3 ? "dólar, euro e Bitcoin" : "") + (ibovOk ? (fxOk === 3 ? " e Ibovespa" : "Ibovespa") : "");
+  status.textContent = ok
+    ? "Atualizado às " + lastUpdate.toLocaleTimeString("pt-BR") + " • " + ok + " atualizados"
+    : "Atualizado às " + lastUpdate.toLocaleTimeString("pt-BR") + " • a fonte não respondeu, mostrando os últimos valores salvos";
+  if (manual) {
+    selectedDate = null;
+    document.getElementById("today").style.display = "none";
+    document.getElementById("selected").style.display = "none";
+  }
+  btn.disabled = false; btn.textContent = "Atualizar";
   renderAll();
   updateNext();
 }
@@ -209,12 +227,21 @@ document.querySelectorAll(".card").forEach(c => c.addEventListener("click", () =
   document.querySelectorAll(".card").forEach(x => x.classList.remove("active"));
   c.classList.add("active"); draw(c.dataset.asset);
 }));
-document.getElementById("refresh").addEventListener("click", load);
+document.getElementById("refresh").addEventListener("click", () => load(true));
 document.getElementById("today").addEventListener("click", () => { selectedDate = null; document.getElementById("today").style.display = "none"; document.getElementById("selected").style.display = "none"; renderAll(); });
 // Atualização automática de hora em hora; o botão Atualizar adianta.
-setInterval(load, 3600000);
+setInterval(() => load(false), 3600000);
 setInterval(updateNext, 60000);
-load();
+series = JSON.parse(JSON.stringify(FALLBACK));
+IBOV_FALLBACK.forEach(([iso, close, high, low], i) => {
+  series[iso] = series[iso] || {};
+  const prev = i > 0 ? IBOV_FALLBACK[i - 1][1] : close;
+  series[iso].ibov = { close, high, low, pct: (close / prev - 1) * 100 };
+});
+dates = Object.keys(series).sort();
+document.getElementById("status").textContent = "Mostrando os últimos valores salvos… buscando atualização.";
+renderAll();
+load(false);
 if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(() => {}); }
 </script>
 </body>
