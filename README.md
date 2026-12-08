@@ -2,12 +2,6 @@
 
 Painel web com dólar, euro, Bitcoin e Ibovespa.
 
-## Abrir
-
-Abra o arquivo `index.html` no navegador, ou publique no GitHub Pages:
-
-No celular, use **Adicionar à tela inicial** no navegador para instalar como PWA.
-
 ## Fontes
 
 - Dólar, euro e Bitcoin: AwesomeAPI (`economia.awesomeapi.com.br`), ao abrir e pelo botão Atualizar.
